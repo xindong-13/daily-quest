@@ -706,7 +706,7 @@ body.dragging-now [data-drag] { cursor: grabbing; }
   .cal-n { font-size: 11.5px; }
   .cal-dots i { width: 4px; height: 4px; }
   .cal-cnt { font-size: 8.5px; }
-  .tabs button { font-size: 10px; flex-basis: 58px; }
+  .tabs button { font-size: 10px; flex-basis: 50px; }
   .g-head { gap: 13px; }
   .g-ring { width: 86px; height: 86px; flex: 0 0 86px; }
   .g-ring svg { width: 86px; height: 86px; }
@@ -714,16 +714,5 @@ body.dragging-now [data-drag] { cursor: grabbing; }
   .bigrate .br-n { font-size: 46px; }
 }
 
-/* ---------- Artifact 分頁 ---------- */
-.art-row {
-  display: flex; align-items: center; gap: 10px;
-  background: var(--elev); border: 1px solid var(--line);
-  border-radius: var(--r-sm); padding: 11px 12px 11px 15px;
-  transition: border-color var(--tr), opacity var(--tr);
-}
-.art-row:hover { border-color: var(--line2); }
-.art-main { flex: 1; min-width: 0; color: inherit; text-decoration: none; }
-.art-main:hover .t-name { color: var(--accent); }
-.art-row.pending { opacity: .6; }
-.art-row.pending .t-name { text-decoration: line-through; }
-.art-all { display: block; text-align: center; text-decoration: none; margin-top: 12px; }
+/* 今日最下面「看全部 artifact」按鈕 */
+.art-all { display: block; text-align: center; text-decoration: none; margin-top: 4px; }

@@ -616,7 +616,6 @@ function render(opts = {}) {
   if (TAB === 'stats')    v.innerHTML = viewStats();
   if (TAB === 'goals')    v.innerHTML = viewGoals();
   if (TAB === 'settings') v.innerHTML = viewSettings();
-  if (TAB === 'art')      v.innerHTML = viewArtifacts();
   wire();
   showActiveTab();
   if (!opts.top && y0 > 0) window.scrollTo(0, y0 + (v.getBoundingClientRect().top - top0));
@@ -871,7 +870,10 @@ function viewToday() {
     ${goalCards.length ? `<div class="card">
       <h2>🎯 長期目標<span class="sub">進行中</span></h2>
       ${goalCards.map(g => goalMini(g)).join('')}
-    </div>` : ''}`;
+    </div>` : ''}
+
+    <a class="btn ghost art-all" href="https://claude.ai/artifacts" target="_blank" rel="noopener">
+      🧩 看我在 Claude 上的全部 artifact</a>`;
 }
 
 function goalMini(g) {
@@ -2379,8 +2381,6 @@ let lastDragEnd = 0;
 function justDragged() { return Date.now() - lastDragEnd < 350; }
 
 function wire() {
-  wireArtifacts();
-
   // 今日／月檢視明細：勾選
   $$('[data-toggle]').forEach(el => el.addEventListener('click', (e) => {
     if (justDragged()) return;
@@ -3182,193 +3182,11 @@ function startSyncLoop() {
 }
 
 /* =========================================================
-   Artifact 分頁：看自己在 Claude 上的 artifact 清單
+   底部分頁列：放不下時可以左右滑
    ---------------------------------------------------------
-   清單不放在 GitHub（repo 是公開的，標題會被看光），而是存在
-   使用者自己的 Supabase 同步表裡，和主資料同一張表、另外兩列：
-     「同步代碼::artifacts」     清單本身，由 Claude 在對話中寫入
-                                 （repo 裡的 artifacts-sync.js）
-     「同步代碼::artifacts-del」 App 按 🗑 標記的「待刪除」，
-                                 下次 Claude 更新清單時才真的刪
-   App 本身沒有 Claude 帳號權限，所以不能直接刪 artifact。
-   這兩列不進 S（主資料），不影響 migrate()／mergeStates()。
-   ========================================================= */
-
-const ART_CACHE_KEY = 'daily_quest_artifacts';
-let art = { status: 'idle', list: null, del: [], err: '', code: '' };   // idle | loading | ok | error
-
-function artCode(kind) { return `${sync.code}::${kind}`; }
-
-function loadArtCache() {
-  try {
-    const o = JSON.parse(localStorage.getItem(ART_CACHE_KEY) || 'null');
-    if (o && o.code === sync.code) { art.list = o.list || null; art.del = o.del || []; }
-  } catch (e) { /* ignore */ }
-}
-function saveArtCache() {
-  try { localStorage.setItem(ART_CACHE_KEY, JSON.stringify({ code: sync.code, list: art.list, del: art.del })); }
-  catch (e) { /* ignore */ }
-}
-
-async function artGetRow(kind) {
-  const res = await sbFetch(`/rest/v1/${SYNC_TABLE}?select=data&code=eq.${encodeURIComponent(artCode(kind))}`);
-  if (!res.ok) throw new Error(`讀取失敗 ${res.status}`);
-  const rows = await res.json();
-  return rows.length ? rows[0].data : null;
-}
-async function artPutRow(kind, data) {
-  const res = await sbFetch(`/rest/v1/${SYNC_TABLE}`, {
-    method: 'POST',
-    headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ code: artCode(kind), data, updated_at: new Date().toISOString() }),
-  });
-  if (!res.ok) throw new Error(`寫入失敗 ${res.status}`);
-}
-
-async function loadArtifacts() {
-  if (!syncReady() || art.status === 'loading') return;
-  art.status = 'loading'; art.err = '';
-  if (TAB === 'art') render();
-  try {
-    const [list, del] = await Promise.all([artGetRow('artifacts'), artGetRow('artifacts-del')]);
-    art.list = list;
-    art.del = (del && Array.isArray(del.requests)) ? del.requests : [];
-    art.status = 'ok';
-    saveArtCache();
-  } catch (e) {
-    art.status = 'error';
-    art.err = navigator.onLine === false ? '目前沒有網路' : String(e.message || e);
-  }
-  if (TAB === 'art') render();
-}
-
-/* Claude 官網的 artifact 總覽頁：永遠是最新的（App 自己抓不到清單，只能跳過去看） */
-const ART_ALL_URL = 'https://claude.ai/artifacts';
-function artAllBtn() {
-  return `<a class="btn ghost art-all" href="${ART_ALL_URL}" target="_blank" rel="noopener">
-    🔗 在 Claude 看全部（永遠是最新的）</a>`;
-}
-
-const ART_KIND = { page: '🌐 網頁', doc: '📄 文件', slides: '🖥️ 簡報', design: '🎨 設計' };
-
-function fmtArtTime(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (isNaN(d)) return '';
-  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return `${d.getFullYear() !== new Date().getFullYear() ? d.getFullYear() + '/' : ''}${d.getMonth() + 1}/${d.getDate()} ${hm}`;
-}
-
-function viewArtifacts() {
-  if (!syncReady()) {
-    return `<div class="card"><h2>🧩 我的 Artifact</h2>
-      <div class="empty"><span class="big">☁️</span>
-        這個分頁的清單是存在你的雲端同步裡的，<br>要先到 <b>⚙️ 設定 → 雲端同步</b> 連線才看得到。</div>
-      ${artAllBtn()}
-    </div>`;
-  }
-  if (art.code !== sync.code) art = { status: 'idle', list: null, del: [], err: '', code: sync.code };
-  if (art.status === 'idle') {
-    loadArtCache();
-    setTimeout(loadArtifacts, 0);              // 先畫出快取，再去雲端拿最新的
-  }
-
-  const items = (art.list && Array.isArray(art.list.items)) ? art.list.items.slice() : [];
-  items.sort((a, b) => String(b.updated || '').localeCompare(String(a.updated || '')));
-  const delSet = new Set(art.del.map(r => r.slug));
-  const live = items.filter(x => !delSet.has(x.slug));
-  const gone = items.filter(x => delSet.has(x.slug));
-
-  const status = art.status === 'loading' ? '讀取中…'
-    : art.status === 'error' ? `<span class="bad">⚠️ ${esc(art.err)}</span>`
-    : '';
-  const row = (x, pending) => `
-    <div class="art-row${pending ? ' pending' : ''}">
-      <a class="art-main" href="${esc(x.url)}" target="_blank" rel="noopener">
-        <div class="t-name">${esc(x.title)}</div>
-        <div class="t-meta">
-          <span class="tag">${ART_KIND[x.kind] || ART_KIND.page}</span>
-          <span>更新 ${esc(fmtArtTime(x.updated))}</span>
-          ${pending ? '<span class="tag od">待刪除</span>' : ''}
-        </div>
-      </a>
-      ${pending
-        ? `<button class="btn sm ghost" data-artundo="${esc(x.slug)}">取消</button>`
-        : `<button class="icobtn del sm" data-artdel="${esc(x.slug)}" title="刪除">🗑</button>`}
-    </div>`;
-
-  return `
-    <div class="card">
-      <h2>🧩 我的 Artifact<span class="sub">${items.length ? `${live.length} 個` : ''}</span>
-        <button class="btn sm ghost" id="art-reload" style="float:right;margin:-3px 0 0 auto">↻ 重新整理</button></h2>
-      <p class="hint" style="margin-top:0">
-        ${art.list && art.list.updatedAt ? `清單更新於 ${esc(fmtArtTime(art.list.updatedAt))}　` : ''}${status}
-      </p>
-      ${artAllBtn()}
-      ${items.length ? `<div class="tasklist" style="margin-top:12px">${live.map(x => row(x, false)).join('')}</div>`
-        : art.status === 'loading' ? '' : `<div class="empty"><span class="big">🧩</span>
-            還沒有清單。<br>跟 Claude 說「<b>更新 artifact 清單</b>」就會出現在這裡。</div>`}
-      <p class="hint">點標題會打開那個 artifact（要先登入 Claude 才看得到內容）。<br>
-        下面這份清單不會自己變：剛做好的 artifact 先按上面的「🔗 在 Claude 看全部」看；
-        想收進這份清單，跟 Claude 說「<b>更新 artifact 清單</b>」。</p>
-    </div>
-    ${gone.length ? `<div class="card">
-      <h2>🗑 待刪除<span class="sub">${gone.length} 個</span></h2>
-      <div class="tasklist">${gone.map(x => row(x, true)).join('')}</div>
-      <p class="hint">這些會在你下次跟 Claude 說「<b>更新 artifact 清單</b>」時真的刪掉（Claude 那邊會再問你一次）。
-        按「取消」就不刪。</p>
-    </div>` : ''}`;
-}
-
-function openArtDelete(slug) {
-  const items = (art.list && art.list.items) || [];
-  const x = items.find(i => i.slug === slug);
-  if (!x) return;
-  $('#modal-body').innerHTML = `
-    <div class="mhead">
-      <div><div class="mh-d">刪除 artifact？</div>
-           <div class="mh-s">${esc(x.title)}</div></div>
-      <button class="icobtn" id="ad-x">✕</button>
-    </div>
-    <p class="hint" style="margin-top:0">
-      App 沒辦法直接動你的 Claude 帳號，所以會先把它標記成「<b>待刪除</b>」。<br>
-      下次你跟 Claude 說「<b>更新 artifact 清單</b>」，Claude 會幫你真的刪掉，
-      刪之前 Claude 那邊還會再跳一次確認。<br>
-      刪掉之後就救不回來。
-    </p>
-    <div class="row" style="margin-top:14px">
-      <button class="btn ghost" id="ad-no">算了</button>
-      <button class="btn danger" id="ad-yes">🗑 標記待刪除</button>
-    </div>`;
-  $('#modal').classList.add('show');
-  $('#ad-x').addEventListener('click', closeModal);
-  $('#ad-no').addEventListener('click', closeModal);
-  $('#ad-yes').addEventListener('click', async () => {
-    closeModal();
-    await setArtDelete(x, true);
-  });
-}
-
-/* 改「待刪除」：先讀雲端最新的那一列再改，避免兩台裝置互相蓋掉 */
-async function setArtDelete(x, on) {
-  try {
-    const cur = await artGetRow('artifacts-del');
-    let reqs = (cur && Array.isArray(cur.requests)) ? cur.requests : [];
-    reqs = reqs.filter(r => r.slug !== x.slug);
-    if (on) reqs.push({ slug: x.slug, title: x.title, at: new Date().toISOString() });
-    await artPutRow('artifacts-del', { requests: reqs });
-    art.del = reqs;
-    saveArtCache();
-    toast(on ? `🗑 「${x.title}」已標記待刪除` : `↩ 「${x.title}」不刪了`);
-  } catch (e) {
-    toast(`⚠️ 沒成功（${navigator.onLine === false ? '目前沒有網路' : e.message || e}），等等再試`);
-  }
-  if (TAB === 'art') render();
-}
-
-/* ---------- 底部分頁列：放不下時可以左右滑 ----------
    電腦寬度夠就全部排開；手機太窄時按鈕維持最小寬度、整條可以左右滑，
-   左右邊緣淡出提示「還有東西」，切分頁時把選到的那顆捲進畫面 */
+   左右邊緣淡出提示「還有東西」，切分頁時把選到的那顆捲進畫面
+   ========================================================= */
 function updateTabFade() {
   const nav = typeof document !== 'undefined' ? $('.tabs-in') : null;
   if (!nav) return;
@@ -3386,15 +3204,6 @@ function showActiveTab() {
     else if (r > nav.scrollLeft + nav.clientWidth - 8) nav.scrollLeft = r - nav.clientWidth + 24;
   }
   updateTabFade();
-}
-
-function wireArtifacts() {
-  if ($('#art-reload')) $('#art-reload').addEventListener('click', () => { art.status = 'idle'; loadArtifacts(); });
-  $$('[data-artdel]').forEach(b => b.addEventListener('click', () => openArtDelete(b.dataset.artdel)));
-  $$('[data-artundo]').forEach(b => b.addEventListener('click', () => {
-    const x = ((art.list && art.list.items) || []).find(i => i.slug === b.dataset.artundo);
-    if (x) setArtDelete(x, false);
-  }));
 }
 
 /* =========================================================
@@ -3463,6 +3272,7 @@ function watchMidnight() {
 
 function init() {
   loadSync();
+  try { localStorage.removeItem('daily_quest_artifacts'); } catch (e) { /* 舊版 Artifact 分頁的快取，已不用 */ }
   S = load();
   const fresh = !S;
   if (fresh) S = blankState();
@@ -3524,8 +3334,7 @@ if (typeof module !== 'undefined' && module.exports) {
     taskReport, overallReport, doneEver, doneOn, dayLog,
     maintainStreak, bumpStreak,
     toggleTask, goalProgress, goalStats, addGoalEntry, thisWeekStart,
-    views: { viewToday, viewCalendar, viewManage, viewSchedule, viewStats, viewGoals, viewSettings, viewArtifacts },
-    getArt: () => art, setArt: (o) => { art = { ...art, ...o }; },
+    views: { viewToday, viewCalendar, viewManage, viewSchedule, viewStats, viewGoals, viewSettings },
     courseAt, courseColor, PERIODS, SCHOOL_DAYS,
     viewWeek, viewMonth, goalCard, goalChart, lineChart,
     setState: (s) => { S = s; }, getState: () => S,
