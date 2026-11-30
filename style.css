@@ -726,3 +726,4 @@ body.dragging-now [data-drag] { cursor: grabbing; }
 .art-main:hover .t-name { color: var(--accent); }
 .art-row.pending { opacity: .6; }
 .art-row.pending .t-name { text-decoration: line-through; }
+.art-all { display: block; text-align: center; text-decoration: none; margin-top: 12px; }

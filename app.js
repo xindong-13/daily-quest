@@ -3242,6 +3242,13 @@ async function loadArtifacts() {
   if (TAB === 'art') render();
 }
 
+/* Claude 官網的 artifact 總覽頁：永遠是最新的（App 自己抓不到清單，只能跳過去看） */
+const ART_ALL_URL = 'https://claude.ai/artifacts';
+function artAllBtn() {
+  return `<a class="btn ghost art-all" href="${ART_ALL_URL}" target="_blank" rel="noopener">
+    🔗 在 Claude 看全部（永遠是最新的）</a>`;
+}
+
 const ART_KIND = { page: '🌐 網頁', doc: '📄 文件', slides: '🖥️ 簡報', design: '🎨 設計' };
 
 function fmtArtTime(iso) {
@@ -3257,6 +3264,7 @@ function viewArtifacts() {
     return `<div class="card"><h2>🧩 我的 Artifact</h2>
       <div class="empty"><span class="big">☁️</span>
         這個分頁的清單是存在你的雲端同步裡的，<br>要先到 <b>⚙️ 設定 → 雲端同步</b> 連線才看得到。</div>
+      ${artAllBtn()}
     </div>`;
   }
   if (art.code !== sync.code) art = { status: 'idle', list: null, del: [], err: '', code: sync.code };
@@ -3296,11 +3304,13 @@ function viewArtifacts() {
       <p class="hint" style="margin-top:0">
         ${art.list && art.list.updatedAt ? `清單更新於 ${esc(fmtArtTime(art.list.updatedAt))}　` : ''}${status}
       </p>
+      ${artAllBtn()}
       ${items.length ? `<div class="tasklist" style="margin-top:12px">${live.map(x => row(x, false)).join('')}</div>`
         : art.status === 'loading' ? '' : `<div class="empty"><span class="big">🧩</span>
             還沒有清單。<br>跟 Claude 說「<b>更新 artifact 清單</b>」就會出現在這裡。</div>`}
       <p class="hint">點標題會打開那個 artifact（要先登入 Claude 才看得到內容）。<br>
-        清單不會自己變：新增了 artifact 之後，跟 Claude 說「<b>更新 artifact 清單</b>」。</p>
+        下面這份清單不會自己變：剛做好的 artifact 先按上面的「🔗 在 Claude 看全部」看；
+        想收進這份清單，跟 Claude 說「<b>更新 artifact 清單</b>」。</p>
     </div>
     ${gone.length ? `<div class="card">
       <h2>🗑 待刪除<span class="sub">${gone.length} 個</span></h2>
