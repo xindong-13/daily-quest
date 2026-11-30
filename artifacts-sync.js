@@ -35,7 +35,9 @@ async function sb(c, p, opts = {}) {
   const res = await fetch(c.url.replace(/\/+$/, '') + p, {
     ...opts,
     headers: {
-      apikey: c.key, Authorization: 'Bearer ' + c.key,
+      apikey: c.key,
+      // 舊式 anon key（eyJ 開頭）要再放進 Authorization；新式 sb_publishable_ 金鑰只放 apikey
+      ...(c.key.startsWith('sb_') ? {} : { Authorization: 'Bearer ' + c.key }),
       'Content-Type': 'application/json', ...(opts.headers || {}),
     },
   });
