@@ -714,5 +714,5 @@ body.dragging-now [data-drag] { cursor: grabbing; }
   .bigrate .br-n { font-size: 46px; }
 }
 
-/* 今日最下面「看全部 artifact」按鈕 */
-.art-all { display: block; text-align: center; text-decoration: none; margin-top: 4px; }
+/* 今日最上面「看全部 artifact」按鈕 */
+.art-all { display: block; text-align: center; text-decoration: none; margin-bottom: 14px; }

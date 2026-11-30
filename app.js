@@ -845,6 +845,8 @@ function viewToday() {
   const goalCards = S.goals.filter(g => !g.archived && !goalStats(g).done);
 
   return `
+    <a class="btn ghost art-all" href="https://claude.ai/artifacts" target="_blank" rel="noopener">
+      🧩 看我在 Claude 上的全部 artifact</a>
     <div class="card today-add">
       <div class="today-add-row">
         <input id="ta-title" placeholder="＋ 今天要做什麼？打完按 Enter" maxlength="60" enterkeyhint="done">
@@ -870,10 +872,7 @@ function viewToday() {
     ${goalCards.length ? `<div class="card">
       <h2>🎯 長期目標<span class="sub">進行中</span></h2>
       ${goalCards.map(g => goalMini(g)).join('')}
-    </div>` : ''}
-
-    <a class="btn ghost art-all" href="https://claude.ai/artifacts" target="_blank" rel="noopener">
-      🧩 看我在 Claude 上的全部 artifact</a>`;
+    </div>` : ''}`;
 }
 
 function goalMini(g) {
