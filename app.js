@@ -196,8 +196,18 @@ function touchDay(d) {
 }
 function doneOn(d, id) { return !!(S.log[d] && S.log[d].done && S.log[d].done.includes(id)); }
 function doneEver(id) {
+  if (_doneCache) return _doneCache.get(id) || null;
   for (const d of Object.keys(S.log)) if ((S.log[d].done || []).includes(id)) return d;
   return null;
+}
+/* 一次要算很多天的時候（例如一整年的打卡格子），先把「每件事第一次完成的日子」整理好，
+   不然每格都要把全部紀錄翻一遍，會很慢。結果跟上面一筆一筆找完全一樣。 */
+let _doneCache = null;
+function withDoneCache(fn) {
+  const m = new Map();
+  for (const d of Object.keys(S.log)) for (const id of (S.log[d].done || [])) if (!m.has(id)) m.set(id, d);
+  _doneCache = m;
+  try { return fn(); } finally { _doneCache = null; }
 }
 
 /* ---------------- 排程 ---------------- */
@@ -608,6 +618,7 @@ function render(opts = {}) {
   // 下面的內容就會被推上推下，手機上看起來像在亂跳 → 重畫後把位置補回來
   const y0 = window.scrollY, top0 = v.getBoundingClientRect().top;
   renderHero();
+  v.className = 'v-' + TAB;
   $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === TAB));
   if (TAB === 'today')    v.innerHTML = viewToday();
   if (TAB === 'calendar') v.innerHTML = viewCalendar();
@@ -842,45 +853,118 @@ function viewToday() {
   const sorted = sortTasks(mainList, doneIdsOf(mainList, today), today);
   const rate = list.length ? done.length / list.length : 0;
 
-  const goalCards = S.goals.filter(g => !g.archived && !goalStats(g).done);
-
   return `
     <a class="btn ghost art-all" href="https://claude.ai/artifacts" target="_blank" rel="noopener">
       🧩 看我在 Claude 上的全部 artifact</a>
-    <div class="card today-add">
-      <div class="today-add-row">
-        <input id="ta-title" placeholder="＋ 今天要做什麼？打完按 Enter" maxlength="60" enterkeyhint="done">
-        <button class="btn" id="ta-add">加入</button>
+    <!-- 寬螢幕（電腦）：左欄＝今天要做的事，右欄＝考試／目標／接下來／隨手待辦。
+         手機：兩欄拆開，照 o1～o8 的順序排成一直排（見 style.css 的 .today-grid） -->
+    <div class="today-grid">
+      <div class="tg-main">
+        <div class="tg o1"><div class="card today-add">
+          <div class="today-add-row">
+            <input id="ta-title" placeholder="＋ 今天要做什麼？打完按 Enter" maxlength="60" enterkeyhint="done">
+            <button class="btn" id="ta-add">加入</button>
+          </div>
+          <button class="linkbtn" id="ta-more">更多設定（重要程度、每天／每週重複、隨手待辦）›</button>
+        </div></div>
+        <div class="tg o5">${overdueCard()}</div>
+        <div class="tg o6"><div class="card">
+          <h2>${dt.getMonth() + 1} 月 ${dt.getDate()} 日<span class="sub">週${WEEK[dt.getDay()]}</span>
+            <span class="hcount">${done.length}<em>/${list.length}</em></span></h2>
+          <div class="topbar"><i style="width:${(rate * 100).toFixed(0)}%"></i></div>
+          ${mainList.length === 0
+            ? `<div class="empty"><span class="big">🌤</span>今天沒有排事情<br><span class="dim">在最上面的輸入框打字就能新增</span></div>`
+            : `<div class="tasklist">${sorted.map(t => taskItem(t, lg)).join('')}</div>`}
+        </div></div>
+        <div class="tg o8">${doneTodayCard(today)}</div>
       </div>
-      <button class="linkbtn" id="ta-more">更多設定（重要程度、每天／每週重複、隨手待辦）›</button>
-    </div>
-    ${examCard()}
-    ${upcomingList()}
-    ${quickTodoCard(todos, lg, today)}
-    ${overdueCard()}
-    <div class="card">
-      <h2>${dt.getMonth() + 1} 月 ${dt.getDate()} 日<span class="sub">週${WEEK[dt.getDay()]}</span>
-        <span class="hcount">${done.length}<em>/${list.length}</em></span></h2>
-      <div class="topbar"><i style="width:${(rate * 100).toFixed(0)}%"></i></div>
-      ${mainList.length === 0
-        ? `<div class="empty"><span class="big">🌤</span>今天沒有排事情<br><span class="dim">在最上面的輸入框打字就能新增</span></div>`
-        : `<div class="tasklist">${sorted.map(t => taskItem(t, lg)).join('')}</div>`}
-    </div>
-
-    ${doneTodayCard(today)}
-
-    ${goalCards.length ? `<div class="card">
-      <h2>🎯 長期目標<span class="sub">進行中</span></h2>
-      ${goalCards.map(g => goalMini(g)).join('')}
-    </div>` : ''}`;
+      <div class="tg-side">
+        <div class="tg o2">${examCard()}</div>
+        <div class="tg o7">${goalFocusCard()}</div>
+        <div class="tg o3">${upcomingList()}</div>
+        <div class="tg o4">${quickTodoCard(todos, lg, today)}</div>
+      </div>
+    </div>`;
 }
 
-function goalMini(g) {
+/* ---------- 首頁的長期目標 ----------
+   長期目標很容易被忘記，所以首頁的目標卡做三件事：
+   1. 最需要注意的排最前面（期限已過 → 進度落後 → 很久沒動 → 其他）
+   2. 每個目標直接有「＋ 記一筆」，不用切到目標分頁
+   3. 用一句話講現在的狀況：落後多少、這週要做多少、幾天沒進度了 */
+
+const GOAL_IDLE_DAYS = 7;   // 超過幾天沒記進度，就提醒「很久沒動了」
+
+function goalLastDate(g) {
+  let last = null;
+  for (const e of (g.entries || [])) if (e.date && (!last || e.date > last)) last = e.date;
+  return last;
+}
+
+function goalStatus(g) {
   const st = goalStats(g);
-  return `<div class="gmini" data-gotab="1">
-    <div class="gm-t">${esc(g.title)}<span>${st.cur}/${g.target} ${esc(g.unit || '')}</span></div>
-    <div class="gbar"><i style="width:${(st.pct * 100).toFixed(1)}%"></i>
-      ${st.idealNow != null ? `<u style="left:${clamp(st.idealNow / g.target, 0, 1) * 100}%"></u>` : ''}</div>
+  const today = ymd();
+  const unit = g.unit ? ' ' + g.unit : '';   // 沒填單位就不要多一個空白
+  const last = goalLastDate(g);
+  const idle = daysBetween(last || g.startDate || g.createdAt || today, today);
+  const weekN = (g.entries || []).filter(e => e.date >= thisWeekStart(today) && e.date <= today)
+    .reduce((s, e) => s + (+e.n || 0), 0);
+  const fmt = (n) => (Math.round(n * 10) / 10).toString();
+  let tone = 'ok', rank = 3, msg;
+
+  if (g.deadline && st.daysLeft < 0) {
+    tone = 'bad'; rank = 0;
+    msg = `⏰ 期限已過 ${-st.daysLeft} 天，還差 ${st.left}${unit}`;
+  } else if (g.deadline && st.onTrack === false) {
+    tone = 'warn'; rank = 1;
+    const behind = Math.max(1, Math.ceil(st.idealNow - st.cur));
+    msg = st.daysLeft === 0
+      ? `⏰ 期限就是今天，還差 ${st.left}${unit}`
+      : `⚠️ 落後 ${behind}${unit}・接下來每週要 ${fmt(st.needPerWeek || 0)}${unit}`;
+  } else if (g.deadline) {
+    msg = `✓ 跟得上・還有 ${st.daysLeft} 天，每週 ${fmt(st.needPerWeek || 0)}${unit} 就夠`;
+  } else {
+    // 沒設期限：用目前的速度估什麼時候會完成
+    msg = !last ? '還沒記過進度，做一次就按右邊的 ＋'
+      : st.etaDays ? `照目前速度，大約 ${st.etaDays} 天後達成`
+      : `最近一次進度：${idle === 0 ? '今天' : idle + ' 天前'}`;
+  }
+  if (idle >= GOAL_IDLE_DAYS) {
+    if (rank > 2) { tone = 'warn'; rank = 2; }
+    msg += `・已經 ${idle} 天沒進度了`;
+  }
+  return { st, tone, rank, msg, weekN, doneToday: last === today };
+}
+
+function goalFocusCard() {
+  const live = S.goals.filter(g => !g.archived && !goalStats(g).done);
+  if (!live.length) {
+    return `<div class="card goal-focus">
+      <h2>🎯 長期目標</h2>
+      <div class="gf-empty">還沒有長期目標。像「今年看 20 本書」「這學期跑步 50 次」這種，
+        設好之後會一直放在這裡提醒你。</div>
+      <button class="btn ghost" data-gotab="1" style="margin-top:12px">去設定第一個目標</button>
+    </div>`;
+  }
+  const rows = live.map(g => ({ g, ...goalStatus(g) }))
+    .sort((a, b) => a.rank - b.rank || a.st.pct - b.st.pct);
+  const need = rows.filter(r => r.rank < 3).length;
+  return `<div class="card goal-focus">
+    <h2>🎯 長期目標<span class="sub">${need ? `${need} 個需要注意` : '都跟得上，繼續保持'}</span>
+      <button class="gf-all" data-gotab="1">全部 ›</button></h2>
+    ${rows.map(({ g, st, tone, msg, weekN, doneToday }) => `
+      <div class="gf ${tone}">
+        <div class="gf-top">
+          <div class="gf-t" data-gotab="1">${esc(g.title)}</div>
+          <div class="gf-c">${st.cur}<em> / ${g.target} ${esc(g.unit || '')}</em></div>
+          <button class="gf-inc" data-ginc="${g.id}" title="記一筆進度">＋</button>
+        </div>
+        <div class="gbar"><i style="width:${(st.pct * 100).toFixed(1)}%"></i>
+          ${st.idealNow != null ? `<u style="left:${clamp(st.idealNow / g.target, 0, 1) * 100}%" title="照期限，現在應該要到這裡"></u>` : ''}</div>
+        <div class="gf-msg">${esc(msg)}
+          ${doneToday ? '<span class="gf-chip good">今天有進度 ✓</span>'
+            : weekN ? `<span class="gf-chip">本週 +${weekN}</span>` : ''}</div>
+      </div>`).join('')}
   </div>`;
 }
 
@@ -1637,6 +1721,8 @@ function viewStats() {
   const label = statRange === 'week' ? '本週' : statRange === 'month' ? '本月' : '全部';
 
   return `
+    ${yearHeatmap()}
+
     <div class="modebar">
       <button class="mb ${statRange === 'week' ? 'on' : ''}" data-range="week">本週</button>
       <button class="mb ${statRange === 'month' ? 'on' : ''}" data-range="month">本月</button>
@@ -1740,6 +1826,73 @@ function lineChart() {
   </svg>`;
 }
 
+/* ---------- 一整年的打卡格子 ----------
+   一格＝一天，由左到右是週、由上到下是週日～週六（跟行事曆一樣從週日開始）。
+   顏色越深＝那天排定的事完成得越多；那天沒排事情就是空格。 */
+
+function heatLevel(n, k) {
+  if (!n) return 'e';
+  const r = k / n;
+  return r === 0 ? 0 : r < 0.5 ? 1 : r < 0.8 ? 2 : r < 1 ? 3 : 4;
+}
+
+function yearHeatmap() {
+  const today = ymd();
+  const end = addDays(today, 6 - parseYmd(today).getDay());   // 這週的週六
+  const WEEKS = 53;
+  const start = addDays(end, -WEEKS * 7 + 1);                   // 53 週前的週日
+  const days = [];
+  withDoneCache(() => {
+    for (let d = start; d <= end; d = addDays(d, 1)) {
+      if (d > today) { days.push({ d, fut: true }); continue; }
+      const list = dayTasks(d);
+      days.push({ d, n: list.length, k: list.filter(t => isTaskDone(t, d)).length });
+    }
+  });
+
+  // 月份標籤：哪一週裡有某月 1 號，就在那一欄上面寫月份
+  const months = [];
+  for (let w = 0; w < WEEKS; w++) {
+    const first = days.slice(w * 7, w * 7 + 7).find(x => parseYmd(x.d).getDate() === 1);
+    if (first && w < WEEKS - 1) months.push(`<span style="grid-column:${w + 1} / span 3">${parseYmd(first.d).getMonth() + 1}月</span>`);
+  }
+
+  const past = days.filter(x => !x.fut && x.n);
+  const perfect = past.filter(x => x.k === x.n).length;
+  const active = past.filter(x => x.k > 0).length;
+  const avg = past.length ? Math.round(past.reduce((s, x) => s + x.k / x.n, 0) / past.length * 100) : 0;
+
+  const cells = days.map(x => {
+    if (x.fut) return '<i class="hf"></i>';
+    const dt = parseYmd(x.d);
+    const info = `${dt.getFullYear()}/${fmtMD(x.d)}（週${WEEK[dt.getDay()]}）　` +
+      (x.n ? `完成 ${x.k} / ${x.n} 件` : '沒有排事情');
+    return `<i class="h${heatLevel(x.n, x.k)}${x.d === today ? ' ht' : ''}" data-heat="${esc(info)}" title="${esc(info)}"></i>`;
+  }).join('');
+
+  return `<div class="card heat-card">
+    <h2>🟩 一整年的打卡<span class="sub">顏色越深＝那天做得越完整</span></h2>
+    <div class="heat-scroll" id="heat-scroll">
+      <div class="heat">
+        <div class="heat-mo">${months.join('')}</div>
+        <div class="heat-body">
+          <div class="heat-wd"><span></span><span>一</span><span></span><span>三</span><span></span><span>五</span><span></span></div>
+          <div class="heat-grid">${cells}</div>
+        </div>
+      </div>
+    </div>
+    <div class="heat-foot">
+      <span id="heat-info" class="dim">點一下格子，看那天做了幾件</span>
+      <span class="heat-legend">少 <i class="h0"></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i> 多</span>
+    </div>
+    <div class="kpis" style="margin-top:14px">
+      <div class="kpi"><div class="v good">${perfect}</div><div class="k">全部完成的天數</div></div>
+      <div class="kpi"><div class="v">${active}</div><div class="k">有做事的天數</div></div>
+      <div class="kpi"><div class="v">${avg}<span style="font-size:14px">%</span></div><div class="k">平均完成率</div></div>
+    </div>
+  </div>`;
+}
+
 /* ---------- 長期目標 ---------- */
 
 let ge = null;   // 進度輸入視窗
@@ -1750,7 +1903,9 @@ function viewGoals() {
 
   return `
     ${shoppingCard()}
-    ${live.length ? live.map(goalCard).join('') : ''}
+    ${live.length ? live.map(g => ({ g, r: goalStatus(g) }))
+      .sort((a, b) => a.r.rank - b.r.rank || a.r.st.pct - b.r.st.pct)
+      .map(x => goalCard(x.g)).join('') : ''}
     ${done.length ? `<div class="card"><h2>🏆 已達成<span class="sub">${done.length} 個</span></h2>
       ${done.map(g => `<div class="gdone">
         <div><b>${esc(g.title)}</b><span class="dim">　${g.target}${esc(g.unit || '')}</span></div>
@@ -1822,6 +1977,8 @@ function goalCard(g) {
       : st.daysLeft === 0 ? `期限就是今天，還差 ${st.left} ${g.unit || ''}`
       : `還有 ${st.daysLeft} 天，平均每週要 ${(st.needPerWeek || 0).toFixed(1)} ${g.unit || ''}`)
     : (st.etaDays ? `照目前速度，大約還要 ${st.etaDays} 天` : '記第一筆進度就會開始估算');
+  const last = goalLastDate(g);
+  const idle = daysBetween(last || g.startDate || g.createdAt || ymd(), ymd());
 
   return `<div class="card goal">
     <div class="g-head">
@@ -1843,6 +2000,7 @@ function goalCard(g) {
         <div class="g-pace ${st.onTrack === false ? 'behind' : st.onTrack === true ? 'ahead' : ''}">
           ${st.onTrack === false ? '⚠️ 進度落後　' : st.onTrack === true ? '✓ 進度超前　' : ''}${paceTxt}
         </div>
+        ${idle >= GOAL_IDLE_DAYS ? `<div class="g-pace behind">🕒 已經 ${idle} 天沒有進度了</div>` : ''}
       </div>
       <button class="icobtn del" data-gdel="${g.id}" title="刪除">🗑</button>
     </div>
@@ -2395,6 +2553,12 @@ function wire() {
     toggleTask(id, e, day);
     toast(`↩ 已取消「${t.title}」的完成`);
   }));
+
+  // 一整年的打卡格子
+  $$('[data-heat]').forEach(el => el.addEventListener('click', () => {
+    const info = $('#heat-info'); if (info) { info.textContent = el.dataset.heat; info.classList.remove('dim'); }
+  }));
+  const hs = $('#heat-scroll'); if (hs) hs.scrollLeft = hs.scrollWidth;
 
   // 首頁的目標小卡 → 跳到目標分頁
   $$('[data-gotab]').forEach(el => el.addEventListener('click', () => { TAB = 'goals'; render(); }));
@@ -3336,6 +3500,7 @@ if (typeof module !== 'undefined' && module.exports) {
     views: { viewToday, viewCalendar, viewManage, viewSchedule, viewStats, viewGoals, viewSettings },
     courseAt, courseColor, PERIODS, SCHOOL_DAYS,
     viewWeek, viewMonth, goalCard, goalChart, lineChart,
+    yearHeatmap, goalFocusCard, goalStatus, withDoneCache,
     setState: (s) => { S = s; }, getState: () => S,
     stateIsEmpty, syncStatusHtml, adoptRemote, openTextBackup, openTextRestore, openSqlHelp,
     mergeStates, contentSig, recomputeStats, touchDay,

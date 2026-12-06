@@ -716,3 +716,78 @@ body.dragging-now [data-drag] { cursor: grabbing; }
 
 /* 今日最上面「看全部 artifact」按鈕 */
 .art-all { display: block; text-align: center; text-decoration: none; margin-bottom: 14px; }
+
+/* ---------- 今日：手機一直排、電腦兩欄（方案 A） ----------
+   手機：.tg-main / .tg-side 這兩層「隱形」（display: contents），
+   裡面的卡片照 o1～o8 排成一直排，順序跟以前一樣，只有長期目標往上移到今天清單下面。 */
+.today-grid { display: flex; flex-direction: column; }
+.tg-main, .tg-side { display: contents; }
+.tg.o1 { order: 1; } .tg.o2 { order: 2; } .tg.o3 { order: 3; } .tg.o4 { order: 4; }
+.tg.o5 { order: 5; } .tg.o6 { order: 6; } .tg.o7 { order: 7; } .tg.o8 { order: 8; }
+
+/* ---------- 首頁的長期目標 ---------- */
+.goal-focus > h2 .gf-all { margin-left: auto; font-size: 12.5px; font-weight: 700; color: var(--dim); }
+.goal-focus > h2 .gf-all:hover { color: var(--accent); }
+.gf-empty { font-size: 13px; color: var(--dim); line-height: 1.7; }
+.gf { padding: 11px 12px 10px; margin: 0 -4px 8px; border-radius: var(--r-sm);
+  background: var(--elev); border: 1px solid var(--line); border-left: 3px solid var(--good); }
+.gf:last-child { margin-bottom: 0; }
+.gf.warn { border-left-color: var(--warn); }
+.gf.bad  { border-left-color: var(--bad); background: rgba(255,95,121,.06); }
+.gf .gbar { background: rgba(255,255,255,.08); }   /* 卡片底色跟進度條底色一樣，會看不到空的進度條 */
+.gf-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.gf-t { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 800; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: var(--tr); }
+.gf-t:hover { color: var(--accent); }
+.gf-c { flex: 0 0 auto; font-size: 15px; font-weight: 800; letter-spacing: -.3px; }
+.gf-c em { font-style: normal; font-size: 12px; color: var(--dim); font-weight: 700; letter-spacing: 0; }
+.gf-inc { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 11px; font-size: 19px; font-weight: 800;
+  background: rgba(61,220,151,.13); color: var(--good); border: 1px solid rgba(61,220,151,.3); transition: var(--tr); }
+.gf-inc:hover { background: rgba(61,220,151,.24); }
+.gf-inc:active { transform: scale(.92); }
+.gf-msg { font-size: 12.5px; font-weight: 600; color: var(--dim); margin-top: 7px; line-height: 1.6; }
+.gf.warn .gf-msg { color: var(--warn); }
+.gf.bad .gf-msg  { color: var(--bad); }
+.gf-chip { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 800; padding: 0 8px;
+  border-radius: 999px; background: rgba(255,255,255,.07); color: var(--text); }
+.gf-chip.good { background: rgba(61,220,151,.14); color: var(--good); }
+
+/* ---------- 一整年的打卡格子 ---------- */
+.heat-scroll { overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.heat { min-width: 680px; }
+.heat-mo, .heat-grid { display: grid; grid-template-columns: repeat(53, minmax(0, 1fr)); column-gap: 3px; }
+.heat-mo { margin-left: 22px; height: 16px; font-size: 10.5px; color: var(--dim); font-weight: 700; }
+.heat-mo span { white-space: nowrap; }
+.heat-body { display: flex; gap: 4px; }
+.heat-wd { flex: 0 0 18px; display: grid; grid-template-rows: repeat(7, 1fr); row-gap: 3px;
+  font-size: 9.5px; color: var(--dim); font-weight: 700; }
+.heat-wd span { display: flex; align-items: center; }
+.heat-grid { flex: 1; grid-template-rows: repeat(7, auto); grid-auto-flow: column; row-gap: 3px; }
+.heat-grid i, .heat-legend i { display: block; aspect-ratio: 1; border-radius: 3px; background: var(--elev); cursor: pointer; }
+.heat-grid i.he { background: rgba(255,255,255,.025); }
+.heat-grid i.hf { background: transparent; cursor: default; }
+.heat-grid i.ht { outline: 1.5px solid var(--text); outline-offset: 1px; }
+.h0 { background: rgba(255,95,121,.18) !important; }   /* 有排事情但一件都沒做 */
+.h1 { background: rgba(61,220,151,.25) !important; }
+.h2 { background: rgba(61,220,151,.48) !important; }
+.h3 { background: rgba(61,220,151,.72) !important; }
+.h4 { background: var(--good) !important; }
+.heat-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; font-weight: 600; }
+#heat-info { flex: 1; min-width: 180px; }
+.heat-legend { display: flex; align-items: center; gap: 3px; color: var(--dim); font-size: 11px; }
+.heat-legend i { width: 11px; cursor: default; }
+
+/* ---------- 寬螢幕（電腦） ---------- */
+@media (min-width: 1100px) {
+  .app { max-width: 1480px; padding-left: 28px; padding-right: 28px; }
+
+  /* 今日：左邊今天要做的事，右邊考試／目標／接下來／隨手待辦 */
+  .today-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 0 18px; align-items: start; }
+  .tg-main, .tg-side { display: block; min-width: 0; }
+
+  /* 成績、目標、設定：卡片分兩欄排，不會一張卡被拉得超長 */
+  .v-stats, .v-goals, .v-settings { columns: 2; column-gap: 18px; }
+  .v-stats > *, .v-goals > *, .v-settings > * { break-inside: avoid; }
+  .v-stats > .modebar, .v-stats > .heat-card { column-span: all; }
+  .heat { min-width: 0; }
+}
