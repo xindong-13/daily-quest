@@ -2,7 +2,7 @@
    讓 App 加到手機主畫面後可以離線使用。
    改過程式之後，把下面的版本號 +1，手機下次開啟就會自動更新。 */
 
-const VERSION = 'dq-v42';
+const VERSION = 'dq-v43';
 const ASSETS = [
   './',
   './index.html',
@@ -27,7 +27,7 @@ self.addEventListener('message', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('dq-') && k !== VERSION).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
